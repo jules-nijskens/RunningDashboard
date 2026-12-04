@@ -62,6 +62,7 @@ export interface Run {
   };
   coachReview?: string; // Long version
   coachReviewShort?: string; // One sentence version
+  coachVerdict?: 'met' | 'partial' | 'missed'; // Did the run achieve its training goal
   aiDescription?: string; // AI's breakdown of the run structure
   routeCoordinates?: { lat: number; lon: number }[]; // Array of coordinate objects (nested arrays are not supported in Firestore)
 }

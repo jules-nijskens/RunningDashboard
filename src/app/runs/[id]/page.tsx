@@ -230,11 +230,21 @@ export default function RunDetail() {
                 <h2 className="text-lg font-bold text-gray-800 mb-3 uppercase tracking-tight flex items-center gap-2">
                   <span className="bg-blue-600 text-white text-[10px] px-2 py-1 rounded-md">AI</span>
                   Coach Review
+                  {run.coachVerdict && (
+                    <span className={`ml-auto text-[10px] px-2 py-1 rounded-md font-bold normal-case tracking-normal ${
+                      run.coachVerdict === 'met' ? 'bg-green-100 text-green-700'
+                      : run.coachVerdict === 'partial' ? 'bg-amber-100 text-amber-700'
+                      : 'bg-red-100 text-red-700'
+                    }`}>
+                      {run.coachVerdict === 'met' ? '✅ Goal met' : run.coachVerdict === 'partial' ? '⚠️ Partially met' : '❌ Goal missed'}
+                    </span>
+                  )}
                 </h2>
                 <div className="bg-gradient-to-br from-gray-900 to-gray-800 p-6 rounded-2xl text-gray-100 shadow-xl border-l-4 border-blue-500">
-                  <div className="text-lg leading-relaxed font-medium italic">
+                  <div className="text-base leading-relaxed font-medium">
                     <ReactMarkdown
                       components={{
+                        strong: ({node, ...props}) => <strong className="font-bold text-blue-300" {...props} />,
                         ul: ({node, ...props}) => <ul className="list-disc ml-6 mb-4 space-y-2" {...props} />,
                         ol: ({node, ...props}) => <ol className="list-decimal ml-6 mb-4 space-y-2" {...props} />,
                         li: ({node, ...props}) => <li className="pl-1" {...props} />,

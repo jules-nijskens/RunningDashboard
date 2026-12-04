@@ -1,5 +1,6 @@
 import { GoogleGenerativeAI, SchemaType } from "@google/generative-ai";
 import { Run, Workout } from "@/types/run";
+import { computeRunMetrics, describeMetrics } from "@/lib/runMetrics";
 
 // Athlete's HR zones, as % of lactate threshold heart rate (LTHR)
 export const HR_ZONE_PERCENTS = [
@@ -32,6 +33,8 @@ export async function generateRunReview(
   trainingReport?: string,
   context?: { 
     recentRuns: Run[]; 
+    /** Same run type, last ~6 weeks (excluding the current run), newest first */
+    similarRuns?: Run[];
     recentWorkouts: Workout[]; 
     upcomingRuns?: { start?: { dateTime?: string; date?: string }; summary?: string }[]; 
     customEvents?: { date: string; startTime?: string; title: string; type: string; description?: string }[]; 
@@ -64,8 +67,15 @@ export async function generateRunReview(
   }).join('\n') || "No lap data.";
 
   const recentRunsContext = context?.recentRuns.map(r => 
-    `- ${r.date}: ${r.runType}, ${r.distance}km, Pace: ${r.averagePace}`
+    `- ${r.date}: ${r.runType}, ${r.distance}km, Pace: ${r.averagePace}${r.averageHeartRate ? `, HR: ${r.averageHeartRate}bpm` : ''}${r.aiDescription ? `, Structure: ${r.aiDescription}` : ''}`
   ).join('\n') || "None.";
+
+  const currentMetrics = computeRunMetrics(runData);
+  const similarRunsContext = context?.similarRuns?.length
+    ? context.similarRuns.map(r =>
+        `- ${r.date}: ${r.distance}km, ${r.averagePace}/km${r.averageHeartRate ? `, HR ${r.averageHeartRate}bpm` : ''} → ${describeMetrics(computeRunMetrics(r))}`
+      ).join('\n')
+    : `None in the last 6 weeks.`;
 
   const recentWorkoutsContext = context?.recentWorkouts.map(w => {
     const date = w.date?.toDate ? w.date.toDate().toLocaleDateString() : 'Unknown';
@@ -118,6 +128,12 @@ export async function generateRunReview(
     ${runData.averageStrideLength !== undefined ? `- Avg Stride Length: ${runData.averageStrideLength}m` : ''}
     - Notes: ${runData.summary}
     - Laps: ${lapsString}
+
+    COMPUTED METRICS (exact, calculated in code, trust these over your own lap arithmetic):
+    - This run: ${describeMetrics(currentMetrics)}
+
+    SIMILAR PAST RUNS (same type: ${runData.runType}, last 6 weeks, same metrics):
+    ${similarRunsContext}
     
     Review this run. Be punchy and specific. 
     IMPORTANT: Always explicitly reference the run being reviewed (e.g., "In today's ${runData.runType} run...", "Your ${runData.distance}km session on ${runData.date}...") so the athlete knows exactly which activity you are discussing.
@@ -134,6 +150,17 @@ export async function generateRunReview(
     2. CADENCE ANALYSIS: If a training session includes walking segments (detected by very low pace or laps with cadence < 120), you MUST IGNORE the "Average Cadence" metric for the entire session and the cadence of those walking segments. Only look at the cadence of the actual running laps to determine form. If you cannot isolate the running cadence, do not mention cadence at all.
     3. POWER & BIOMECHANICS: If power, ground contact time (GCT), vertical oscillation, or stride length data is present, evaluate the athlete's running form and efficiency trends. Higher GCT or excessive vertical oscillation indicates a loss of running economy, while a strong average power vs. pace shows great output. If temperature is high (e.g., > 25°C), note that cardiac drift (heart rate rising for the same power/pace) is expected and normal.
     
+    REVIEW STANDARDS (be an honest, critical coach, NOT a cheerleader; the athlete wants the truth, not praise):
+    - Judge strictly against the purpose of the session. Only use ✅ Met / verdict "met" when pace, HR and structure all clearly did their job. Use "partial" or "missed" whenever something important was off; do not soften it.
+    - Call out problems plainly and name the number: going out too fast, fading, uneven reps, HR creeping up at the same pace, easy runs that were too hard, quality runs that were too soft, sloppy structure. Don't bury problems behind praise or hedge words like "slightly" or "controlled" when the numbers say otherwise.
+    - HR DRIFT IS NORMAL: some HR creep at steady pace is expected (cardiac drift), especially across tempo/interval reps or in long runs. Do NOT treat a fixed bpm rise as a flaw. Judge drift using the computed decoupling % and the athlete's own SIMILAR PAST RUNS. It is only a problem if decoupling is above ~5% or clearly worse than the recent baseline for this run type. Otherwise mention the HR trend neutrally, with numbers, as information.
+    - Easy / Long Run: the purpose is aerobic work at low cost. Verdict "partial" at best if average HR is above the top of Z2, or if drift/decoupling is clearly worse than recent similar runs. Pace faster than needed for an easy run is a flaw, not a plus.
+    - Tempo / Interval: judge target pace/HR adherence, evenness across reps, and decoupling vs recent tempos. Reps fading by more than ~5 s/km, or decoupling clearly above the recent baseline, should be named as a weakness. Normal HR creep alone is not one.
+    - Only praise something if the data clearly supports it, and keep praise to a minimum. Never use filler like "flawless", "textbook", "excellent", "crisp" unless the numbers are genuinely exceptional.
+    - ONLY cite facts present in the data above. Do not state causes you cannot see (e.g. "glitch", "protecting your posterior chain", "lower cardiac cost"). If you suggest a possible factor such as HRV or sleep, phrase it as "may be a factor", never as the cause.
+    - When comparing with a past run, state whose numbers are whose (e.g. "today +17 bpm vs +9 bpm on Nov 26") so it can't be misread.
+    - The review is for the run on ${runData.date}. Today's date is given above; only mention "next" sessions that are actually still upcoming relative to today.
+    
     TASK:
     1. Analyze the "Laps" to identify the structure (e.g., which laps were warm-up/cool-down vs. the main effort).
     2. Compare the actual performance against any matching "UPCOMING PLANNED RUNS" for today's date.
@@ -141,7 +168,8 @@ export async function generateRunReview(
     RETURN ONLY JSON:
     { 
       "short": "max 12 words", 
-      "long": "3-4 sentences",
+      "verdict": "exactly one of: met | partial | missed. Whether the run achieved the purpose of its run type / today's planned session. Must match the Goal check in 'long'.",
+      "long": "Markdown, max ~120 words total, using EXACTLY these bold headers each followed by 1-2 short bullets (no long paragraphs): **Goal check:** (state clearly ✅ Met / ⚠️ Partially / ❌ Missed vs. the planned purpose of this run type or today's planned run, with the key numbers as evidence: target vs actual pace/HR/zone, and any pacing drift between reps. Always report how HR trended across the reps (first→last rep HR, from the lap data) as a neutral fact alongside the decoupling %, and only flag it as a problem per the HR DRIFT rule), **Vs. recent {runType}s:** (compare the COMPUTED METRICS against the most recent SIMILAR PAST RUNS, with concrete deltas in main-effort pace, HR, drift/decoupling and distance, and the trend over the last few; if none exist say so in one line), **Form & context:** (only the most relevant biomechanics/HRV/sleep/weather point, skip if nothing notable), **Next:** (one concrete recommendation for the next planned run or life event, with an HR/pace target)",
       "structure": "A detailed factual breakdown of what the run actually entailed based on laps, explicitly including the pace and average heart rate (if HR data is present) for each distinct segment (e.g., '2K warmup at 5:40/km (avg HR: 130 bpm), 5K main effort at 4:35/km (avg HR: 168 bpm), 1K cooldown at 6:00/km (avg HR: 135 bpm)'). Mention if it matched the plan."
     }
   `;

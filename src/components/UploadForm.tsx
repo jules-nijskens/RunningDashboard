@@ -444,6 +444,7 @@ export default function UploadForm() {
           if (weatherInfo) newRun.weatherInfo = weatherInfo;
           newRun.coachReview = review.long;
           newRun.coachReviewShort = review.short;
+          if (['met', 'partial', 'missed'].includes(review.verdict)) newRun.coachVerdict = review.verdict;
           newRun.aiDescription = review.structure;
         }
       } catch (aiError) {

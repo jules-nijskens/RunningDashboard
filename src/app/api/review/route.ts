@@ -154,17 +154,21 @@ export async function POST(request: Request) {
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
     
     const recentRuns: any[] = [];
+    const similarRuns: any[] = [];
     try {
+      // Fetch 6 weeks: last 7 days feed the general history, same-type runs feed the comparison
+      const sixWeeksAgo = new Date();
+      sixWeeksAgo.setDate(sixWeeksAgo.getDate() - 42);
       const runsSnap = await adminDb.collection('runs')
-        .where('timestamp', '>=', sevenDaysAgo.getTime())
+        .where('timestamp', '>=', sixWeeksAgo.getTime())
         .orderBy('timestamp', 'desc')
         .get();
       
       runsSnap.forEach(doc => {
         const data = doc.data();
-        if (data.date !== runData.date || data.distance !== runData.distance) {
-          recentRuns.push(data);
-        }
+        if (data.date === runData.date && data.distance === runData.distance) return;
+        if (data.timestamp >= sevenDaysAgo.getTime()) recentRuns.push(data);
+        if (data.runType === runData.runType && similarRuns.length < 5) similarRuns.push(data);
       });
     } catch (err) {
       console.error("Fetch recent runs failed:", err);
@@ -238,6 +242,7 @@ export async function POST(request: Request) {
     // 4. Generate Review
     const review = await generateRunReview(runData, currentReport, {
       recentRuns,
+      similarRuns,
       recentWorkouts,
       upcomingRuns,
       customEvents,
