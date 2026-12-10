@@ -425,10 +425,20 @@ export default function UploadForm() {
         timestamp: new Date(`${runDate}T${runTime}`).getTime(),
       } as Run;
 
-      // Generate AI Review
+      // Generate AI Review (refresh Garmin health & performance metrics first so the review has latest data)
       try {
-        const upcomingRuns = await fetchUpcomingRuns();
         const token = await auth.currentUser?.getIdToken();
+        const [, upcomingRuns] = await Promise.all([
+          token
+            ? fetch('/api/garmin/health?force=true', {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${token}` },
+              }).catch((garminErr) => {
+                console.error('Garmin health/performance sync failed:', garminErr);
+              })
+            : Promise.resolve(),
+          fetchUpcomingRuns(),
+        ]);
         
         const reviewRes = await fetch('/api/review', {
           method: 'POST',
