@@ -50,18 +50,105 @@ function efficiency(laps: (Lap & { paceSec: number; timeSec: number })[]) {
 }
 
 /**
+ * A lap is considered a walking segment if cadence is below 125 spm
+ * or pace is 8:30/km (510 sec/km) or slower.
+ */
+export function isWalkingLap(lap: Pick<Lap, 'avgCadence' | 'avgPace'>): boolean {
+  if (lap.avgCadence > 0 && lap.avgCadence < 125) return true;
+  const paceSec = parsePaceSec(lap.avgPace);
+  return isFinite(paceSec) && paceSec >= 510;
+}
+
+/**
+ * Calculates Aerobic Efficiency (EF = speed in m/min ÷ avg HR).
+ * When lap data is present, truncates at the first walking lap (ignoring that lap and everything after it)
+ * and strips any < 0.15 km watch-stop tail lap.
+ */
+export function calculateRunEF(
+  run: Pick<Run, 'averageHeartRate' | 'distance' | 'duration' | 'laps'> | null | undefined
+): number | null {
+  if (!run || !run.distance || !run.duration) return null;
+
+  const laps = run.laps;
+  if (laps && laps.length > 0) {
+    const firstWalkIdx = laps.findIndex(isWalkingLap);
+    if (firstWalkIdx === 0) return null;
+
+    if (firstWalkIdx > 0) {
+      let validLaps = laps.slice(0, firstWalkIdx);
+      if (validLaps.length > 1 && validLaps[validLaps.length - 1].distance < 0.15) {
+        validLaps = validLaps.slice(0, -1);
+      }
+
+      let lapSeconds = 0;
+      let lapDistance = 0;
+      let hrWeightedSum = 0;
+      let hrWeight = 0;
+
+      for (const l of validLaps) {
+        const t = parseTimeSec(l.time);
+        if (!isFinite(t) || t <= 0 || !l.distance || l.distance <= 0) continue;
+        lapSeconds += t;
+        lapDistance += l.distance;
+        if (l.avgHR > 0) {
+          hrWeightedSum += l.avgHR * t;
+          hrWeight += t;
+        }
+      }
+
+      const avgHR = hrWeight > 0 ? hrWeightedSum / hrWeight : (run.averageHeartRate || 0);
+      if (lapSeconds > 0 && lapDistance > 0 && avgHR > 0) {
+        const speedMPerMin = (lapDistance * 1000) / (lapSeconds / 60);
+        return parseFloat((speedMPerMin / avgHR).toFixed(3));
+      }
+      return null;
+    }
+  }
+
+  if (!run.averageHeartRate || run.averageHeartRate <= 0) return null;
+
+  let totalSeconds = parseTimeSec(run.duration);
+  let totalDistance = run.distance;
+  if (!isFinite(totalSeconds)) return null;
+
+  if (laps && laps.length > 1) {
+    const lastLap = laps[laps.length - 1];
+    if (lastLap.distance && lastLap.distance < 0.15 && lastLap.time) {
+      const lastLapSeconds = parseTimeSec(lastLap.time);
+      if (isFinite(lastLapSeconds)) {
+        totalSeconds = Math.max(0, totalSeconds - lastLapSeconds);
+        totalDistance = Math.max(0, totalDistance - lastLap.distance);
+      }
+    }
+  }
+
+  if (totalSeconds <= 0 || totalDistance <= 0) return null;
+
+  const speedMPerMin = (totalDistance * 1000) / (totalSeconds / 60);
+  return parseFloat((speedMPerMin / run.averageHeartRate).toFixed(3));
+}
+
+/**
  * Deterministic metrics for the "main effort" of a run.
  * For Tempo/Interval/Race/Time Trial the main effort is the set of laps close to the fastest lap
- * (drops warm-up, cool-down and recovery jogs); for other run types it's all valid laps.
+ * (drops warm-up, cool-down and recovery jogs); for other run types it truncates at the first walking lap.
  */
 export function computeRunMetrics(run: Pick<Run, 'runType' | 'laps'>): RunMetrics | null {
-  const laps = (run.laps || [])
+  const qualityTypes = ['Tempo', 'Interval', 'Race', 'Time Trial'];
+  let rawLaps = run.laps || [];
+  if (!qualityTypes.includes(run.runType)) {
+    const firstWalkIdx = rawLaps.findIndex(isWalkingLap);
+    if (firstWalkIdx >= 0) {
+      rawLaps = rawLaps.slice(0, firstWalkIdx);
+    }
+  }
+
+  const laps = rawLaps
     .map((l) => ({ ...l, paceSec: parsePaceSec(l.avgPace), timeSec: parseTimeSec(l.time) }))
     // ignore tiny laps (e.g. watch left running at the end) and unparsable ones
     .filter((l) => l.distance >= 0.4 && isFinite(l.paceSec) && isFinite(l.timeSec) && l.paceSec > 0);
   if (laps.length === 0) return null;
 
-  const qualityTypes = ['Tempo', 'Interval', 'Race', 'Time Trial'];
   let main = laps;
   if (qualityTypes.includes(run.runType) && laps.length > 2) {
     const fastest = Math.min(...laps.map((l) => l.paceSec));

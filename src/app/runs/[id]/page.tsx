@@ -5,45 +5,10 @@ import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { Run } from '@/types/run';
 import { weatherEmoji } from '@/lib/weather';
+import { calculateRunEF } from '@/lib/runMetrics';
 import { useParams, useRouter } from 'next/navigation';
 import ReactMarkdown from 'react-markdown';
 import dynamic from 'next/dynamic';
-
-function parseDurationToSeconds(duration: string): number {
-  if (!duration) return 0;
-  const parts = duration.split(':').map(Number);
-  if (parts.length === 3) {
-    return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  } else if (parts.length === 2) {
-    return parts[0] * 60 + parts[1];
-  }
-  return 0;
-}
-
-function calculateRunEF(run: any): number | null {
-  if (!run || !run.averageHeartRate || run.averageHeartRate <= 0 || !run.distance || !run.duration) {
-    return null;
-  }
-  
-  let totalSeconds = parseDurationToSeconds(run.duration);
-  let totalDistance = run.distance;
-  
-  if (run.laps && run.laps.length > 1) {
-    const lastLap = run.laps[run.laps.length - 1];
-    if (lastLap.distance && lastLap.distance < 0.15 && lastLap.time) {
-      const lastLapSeconds = parseDurationToSeconds(lastLap.time);
-      totalSeconds = Math.max(0, totalSeconds - lastLapSeconds);
-      totalDistance = Math.max(0, totalDistance - lastLap.distance);
-    }
-  }
-  
-  if (totalSeconds <= 0 || totalDistance <= 0) return null;
-  
-  const durationInMinutes = totalSeconds / 60;
-  const speedMPerMin = (totalDistance * 1000) / durationInMinutes;
-  
-  return parseFloat((speedMPerMin / run.averageHeartRate).toFixed(3));
-}
 
 const RunMap = dynamic(() => import('@/components/RunMap'), {
   ssr: false,
