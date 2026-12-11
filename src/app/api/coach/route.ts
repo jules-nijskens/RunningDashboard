@@ -37,7 +37,22 @@ async function getAthleteData(context?: { upcomingRuns?: any[], customEvents?: a
   try {
     const statsSnap = await adminDb.doc('settings/user_stats').get();
     if (statsSnap.exists) {
-      data.stats = statsSnap.data();
+      const rawStats = { ...(statsSnap.data() || {}) };
+      const lastRace = rawStats.lastRace;
+      delete rawStats.pbs;
+      delete rawStats.lastRace;
+      const hasLegacyRace =
+        lastRace &&
+        ((lastRace.distance && lastRace.distance !== '--') ||
+          (lastRace.time && lastRace.time !== '--:--'));
+      data.stats = {
+        ...rawStats,
+        lastRaces: Array.isArray(rawStats.lastRaces)
+          ? rawStats.lastRaces
+          : hasLegacyRace
+            ? [lastRace]
+            : [],
+      };
     }
   } catch (err) {
     console.warn("Coach: Could not fetch user_stats");

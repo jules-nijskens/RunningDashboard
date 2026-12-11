@@ -418,9 +418,9 @@ export async function generatePrediction(
       IMPORTANT: Pay close attention to the "Structure" (aiDescription) and the individual "Laps" listed for each run. This describes the actual breakdown (e.g., distinguishing warmup from main effort). You must evaluate the pace, intensity, and average heart rate of the *main effort* described in the structure and laps to anchor your fitness estimate.
 
       DATA FRESHNESS:
-      - Performance data (VO2 Max, Lactate Threshold, PBs, past race results, previous predictions) may be outdated and no longer relevant, e.g. after a layoff, injury, or months of different training.
+      - Performance data (VO2 Max, Lactate Threshold, past race results, PRs/PBs, previous predictions) may be outdated and no longer relevant, e.g. after a layoff, injury, or months of different training.
       - Always check the "Updated" / lastUpdated date and compare it to today's date. If data is old or contradicts the recent runs, treat it as a stale reference, not as current fitness, and say so.
-      - Prefer recent runs and recent health trends over old PRs or metrics. Do not anchor paces or goals on old numbers without checking they still fit.
+      - A PR/PB or race result from a long time ago (e.g. more than a few months old or from a prior training block) is NOT relevant to current fitness, pace prescriptions, or race predictions. Do not anchor paces or goals on old PRs or old races; prefer recent runs and recent health trends.
 
       DATA INTERPRETATION RULES:
       1. CADENCE ANALYSIS: If a run structure indicates walking or if the average cadence is significantly lower than typical running cadence, you MUST IGNORE the "Cadence" metric for that run.
@@ -523,9 +523,9 @@ HEART RATE ZONES & TARGETS:
 - Pace targets: anchor them on the athlete's lactate threshold pace and recent runs (what pace actually produced which heart rate), and state the pace and BPM together. If LTHR or threshold pace is missing or outdated, say so and give effort/zone descriptions instead of exact numbers.
 
 DATA FRESHNESS:
-- Performance data (VO2 Max, Lactate Threshold, PBs, past race results, previous predictions) may be outdated and no longer relevant, e.g. after a layoff, injury, or months of different training.
-- Always check the "Updated" / lastUpdated date and compare it to today's date. If data is old or contradicts the recent runs, treat it as a stale reference, not as current fitness, and say so.
-- Prefer recent runs and recent health trends over old PRs or metrics. Do not anchor paces or goals on old numbers without checking they still fit.
+- Performance data (VO2 Max, Lactate Threshold, past race results in \`stats.lastRaces\`, any PRs/PBs mentioned in goals/reports/history, and previous predictions) may be outdated and no longer relevant, e.g. after a layoff, injury, or months of different training.
+- Always check the race \`date\` or \`lastUpdated\` date against Today's Date. Any PR or race result from a long time ago (e.g. more than a few months old, undated, or from a previous training block) is NOT relevant to current fitness—do NOT use it to anchor current pace targets, training zones, or fitness estimates, and explicitly note if it is too old to be relevant.
+- Prefer recent runs and recent health trends over old PRs, old races, or stale metrics. Do not anchor paces or goals on old numbers without checking they still fit.
 
 DATA INTERPRETATION RULES:
 1. LAST LAP SENSITIVITY: If a run's final lap is very short (e.g., < 100m) and slow, assume the athlete stopped their watch late. Ignore this "tail" in your analysis.
@@ -557,7 +557,7 @@ export const coachTools: any[] = [
     functionDeclarations: [
       {
         name: "get_athlete_data",
-        description: "Get the athlete's current goals, PBs, strategy report, custom scheduled life events, and recent activities. Use includeFullPlan: true to see the entire future schedule.",
+        description: "Get the athlete's current goals, recent race results (with dates), strategy report, custom scheduled life events, and recent activities. Use includeFullPlan: true to see the entire future schedule.",
         parameters: {
           type: SchemaType.OBJECT,
           properties: {

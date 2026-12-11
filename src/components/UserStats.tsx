@@ -7,7 +7,8 @@ import { Shoe } from '@/types/run';
 import { Trash2, Plus, AlertTriangle, Check, Edit2, X, Trophy } from 'lucide-react';
 import Link from 'next/link';
 
-interface PB {
+interface LastRace {
+  distance: string;
   time: string;
   date: string;
 }
@@ -17,17 +18,7 @@ interface UserStatsData {
   status: string;
   coachingMode: 'runna' | 'gemini';
   trainingMode?: 'race' | 'building';
-  pbs: {
-    '5k': PB;
-    '10k': PB;
-    'Half': PB;
-    'Marathon': PB;
-  };
-  lastRace?: {
-    time: string;
-    distance: string;
-    date: string;
-  };
+  lastRaces: LastRace[];
   health?: {
     hrv7d: string;
     hrvStatus: string;
@@ -53,6 +44,21 @@ const formatRelativeDate = (dateString?: string) => {
   if (diffInDays === 1) return 'Yesterday';
   if (diffInDays < 7) return `${diffInDays} days ago`;
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+};
+
+const formatMonthYear = (dateString?: string) => {
+  if (!dateString) return null;
+  const parts = dateString.split('-');
+  if (parts.length >= 2) {
+    const year = Number(parts[0]);
+    const month = Number(parts[1]);
+    if (!isNaN(year) && !isNaN(month) && month >= 1 && month <= 12) {
+      return new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+    }
+  }
+  const parsed = new Date(dateString);
+  if (isNaN(parsed.getTime())) return dateString;
+  return parsed.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
 };
 
 export default function UserStats() {
@@ -168,11 +174,6 @@ export default function UserStats() {
       if (docSnap.exists()) {
         const rawData = docSnap.data();
         
-        const migratePB = (val: string | PB | undefined): PB => {
-          if (typeof val === 'string') return { time: val, date: '' };
-          return val || { time: '--:--', date: '' };
-        };
-
         // Migration: convert single goal string to goals array
         let goals: string[] = [];
         if (Array.isArray(rawData.goals)) {
@@ -183,18 +184,32 @@ export default function UserStats() {
           goals = [rawData.goals];
         }
 
+        // Migration: convert legacy single lastRace to lastRaces array
+        let lastRaces: LastRace[] = [];
+        if (Array.isArray(rawData.lastRaces)) {
+          lastRaces = rawData.lastRaces.map((r: Partial<LastRace>) => ({
+            distance: r?.distance || '',
+            time: r?.time || '',
+            date: r?.date || '',
+          }));
+        } else if (
+          rawData.lastRace &&
+          ((rawData.lastRace.distance && rawData.lastRace.distance !== '--') ||
+            (rawData.lastRace.time && rawData.lastRace.time !== '--:--'))
+        ) {
+          lastRaces = [{
+            distance: rawData.lastRace.distance === '--' ? '' : (rawData.lastRace.distance || ''),
+            time: rawData.lastRace.time === '--:--' ? '' : (rawData.lastRace.time || ''),
+            date: rawData.lastRace.date || '',
+          }];
+        }
+
         const data: UserStatsData = {
           goals: goals.length > 0 ? goals : ['Set your next goal...'],
           status: rawData.status || 'Maintenance',
           coachingMode: rawData.coachingMode || 'runna',
           trainingMode: rawData.trainingMode || 'race',
-          pbs: {
-            '5k': migratePB(rawData.pbs?.['5k']),
-            '10k': migratePB(rawData.pbs?.['10k']),
-            'Half': migratePB(rawData.pbs?.['Half']),
-            'Marathon': migratePB(rawData.pbs?.['Marathon']),
-          },
-          lastRace: rawData.lastRace || { time: '--:--', distance: '--', date: '' },
+          lastRaces,
           health: rawData.health || { hrv7d: '--', hrvStatus: 'Balanced', rhr7d: '--', sleep: '--' },
           performance: rawData.performance || { vo2max: '--', thresholdPace: '--:--', thresholdHR: '--' }
         };
@@ -206,13 +221,7 @@ export default function UserStats() {
           status: 'Maintenance',
           coachingMode: 'runna',
           trainingMode: 'race',
-          pbs: {
-            '5k': { time: '--:--', date: '' },
-            '10k': { time: '--:--', date: '' },
-            'Half': { time: '--:--:--', date: '' },
-            'Marathon': { time: '--:--:--', date: '' }
-          },
-          lastRace: { time: '--:--', distance: '--', date: '' },
+          lastRaces: [],
           health: { hrv7d: '--', hrvStatus: 'Balanced', rhr7d: '--', sleep: '--' },
           performance: { vo2max: '--', thresholdPace: '--:--', thresholdHR: '--' }
         };
@@ -288,6 +297,33 @@ export default function UserStats() {
     if (editForm && editForm.goals.length > 1) {
       const newGoals = editForm.goals.filter((_, i) => i !== index);
       setEditForm({ ...editForm, goals: newGoals });
+    }
+  };
+
+  const addLastRace = () => {
+    if (editForm) {
+      setEditForm({
+        ...editForm,
+        lastRaces: [...editForm.lastRaces, { distance: '', time: '', date: '' }]
+      });
+    }
+  };
+
+  const updateLastRace = (index: number, field: keyof LastRace, value: string) => {
+    if (editForm) {
+      const updated = editForm.lastRaces.map((race, i) =>
+        i === index ? { ...race, [field]: value } : race
+      );
+      setEditForm({ ...editForm, lastRaces: updated });
+    }
+  };
+
+  const removeLastRace = (index: number) => {
+    if (editForm) {
+      setEditForm({
+        ...editForm,
+        lastRaces: editForm.lastRaces.filter((_, i) => i !== index)
+      });
     }
   };
 
@@ -398,32 +434,6 @@ export default function UserStats() {
 
 
             </div>
-
-            <div className="bg-purple-50 p-5 rounded-xl border border-purple-200 shadow-sm">
-              <label className="block text-xs font-black text-purple-800 uppercase tracking-widest mb-4">Last Race</label>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <span className="text-[10px] font-bold text-purple-700 uppercase ml-1">Dist.</span>
-                  <input 
-                    type="text" 
-                    placeholder="10km"
-                    value={editForm?.lastRace?.distance} 
-                    onChange={e => setEditForm({...editForm!, lastRace: {...editForm!.lastRace!, distance: e.target.value}})}
-                    className="w-full p-2 border-2 border-gray-300 rounded-lg text-sm font-bold text-gray-900 focus:border-purple-600 focus:outline-none bg-white"
-                  />
-                </div>
-                <div>
-                  <span className="text-[10px] font-bold text-purple-700 uppercase ml-1">Time</span>
-                  <input 
-                    type="text" 
-                    placeholder="00:00:00"
-                    value={editForm?.lastRace?.time} 
-                    onChange={e => setEditForm({...editForm!, lastRace: {...editForm!.lastRace!, time: e.target.value}})}
-                    className="w-full p-2 border-2 border-gray-300 rounded-lg text-sm font-bold text-gray-900 focus:border-purple-600 focus:outline-none bg-white"
-                  />
-                </div>
-              </div>
-            </div>
           </div>
           
           {/* Column 2: Health & Performance */}
@@ -533,6 +543,70 @@ export default function UserStats() {
                     </div>
                   </div>
                 </div>
+              </div>
+            </div>
+
+            <div className="bg-purple-50 p-5 rounded-xl border border-purple-200 shadow-sm">
+              <div className="flex justify-between items-center mb-4">
+                <label className="block text-xs font-black text-purple-800 uppercase tracking-widest">Last Races</label>
+                <button
+                  type="button"
+                  onClick={addLastRace}
+                  className="text-[10px] font-black bg-purple-600 text-white px-2 py-1 rounded-md hover:bg-purple-700 transition-all"
+                >
+                  + ADD
+                </button>
+              </div>
+              <div className="space-y-3">
+                {editForm?.lastRaces.length === 0 && (
+                  <p className="text-xs font-medium text-purple-700/70 italic">No recent races added yet.</p>
+                )}
+                {editForm?.lastRaces.map((race, idx) => (
+                  <div key={idx} className="p-3 bg-white/70 rounded-lg border border-purple-100 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-black text-purple-800 uppercase">Race {idx + 1}</span>
+                      <button
+                        type="button"
+                        onClick={() => removeLastRace(idx)}
+                        className="text-red-500 hover:text-red-700 p-0.5"
+                        title="Remove race"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <span className="text-[10px] font-bold text-purple-700 uppercase ml-1">Dist.</span>
+                        <input
+                          type="text"
+                          placeholder="10km"
+                          value={race.distance}
+                          onChange={e => updateLastRace(idx, 'distance', e.target.value)}
+                          className="w-full p-2 border-2 border-gray-300 rounded-lg text-sm font-bold text-gray-900 focus:border-purple-600 focus:outline-none bg-white"
+                        />
+                      </div>
+                      <div>
+                        <span className="text-[10px] font-bold text-purple-700 uppercase ml-1">Date</span>
+                        <input
+                          type="date"
+                          value={race.date}
+                          onChange={e => updateLastRace(idx, 'date', e.target.value)}
+                          className="w-full p-2 border-2 border-gray-300 rounded-lg text-sm font-bold text-gray-900 focus:border-purple-600 focus:outline-none bg-white"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold text-purple-700 uppercase ml-1">Time</span>
+                      <input
+                        type="text"
+                        placeholder="00:45:00"
+                        value={race.time}
+                        onChange={e => updateLastRace(idx, 'time', e.target.value)}
+                        className="w-full p-2 border-2 border-gray-300 rounded-lg text-sm font-bold text-gray-900 focus:border-purple-600 focus:outline-none bg-white"
+                      />
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
@@ -729,6 +803,25 @@ export default function UserStats() {
               <p className="text-lg font-black text-gray-800 leading-none">{stats.performance?.thresholdHR}<span className="text-[10px] font-normal text-gray-400 ml-1">bpm</span></p>
             </div>
           </div>
+
+          {stats.lastRaces.length > 0 && (
+            <div className="pt-3 border-t border-gray-100">
+              <p className="text-[9px] font-black text-purple-500 uppercase tracking-widest mb-2">Last Races</p>
+              <div className="space-y-1.5">
+                {stats.lastRaces.map((race, idx) => {
+                  const formattedDate = formatMonthYear(race.date);
+                  return (
+                    <div key={idx} className="flex items-center justify-between text-[11px] bg-purple-50/60 px-2.5 py-1 rounded-md">
+                      <span className="font-bold text-purple-600">
+                        {race.distance || '--'}{formattedDate ? ` • ${formattedDate}` : ''}
+                      </span>
+                      <span className="font-black text-purple-900">{race.time || '--:--'}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
